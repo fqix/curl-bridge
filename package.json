@@ -1,6 +1,6 @@
 {
   "name": "curl-bridge",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Convert between curl commands and Fetch Request objects, in both directions",
   "license": "MIT",
   "repository": {
