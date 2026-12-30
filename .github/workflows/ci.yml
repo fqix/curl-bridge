@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test (${{ matrix.os }}, Node ${{ matrix.node }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # The tests compare against the curl of the runner, which differs between the two systems
+        os: [ubuntu-latest, macos-latest]
+        node: [22, 24, 26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Show curl and bash versions
+        run: |
+          curl --version
+          bash --version
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+  node20:
+    # The tests run TypeScript directly, which Node 20 cannot do, so only the built package is checked
+    name: package (Node 20.0.0)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js for the build
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Build
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v7
+        with:
+          # The oldest supported version; from 20.19 on, require also loads ESM and would hide a broken CommonJS build
+          node-version: 20.0.0
+
+      - name: require
+        run: node example/commonjs.cjs
+
+      - name: import
+        run: |
+          node --input-type=module -e "
+            import { curlToRequest, requestToCurl } from 'curl-bridge'
+            console.log(process.version, await requestToCurl(curlToRequest('curl a.com -d x=1').request))
+          "

@@ -21,7 +21,7 @@ test('matches bash', async () => {
         `a \\\n  b`,
         `"line \\\ncontinued"`,
         `'line\nbreak'`,
-        `$'a\\n\\t\\'\\"\\\\\\x41\\101\\u4e2d\\U0001f600\\q'`,
+        `$'a\\n\\t\\'\\"\\\\\\x41\\101\\q'`,
         `$'\\xe4\\xb8\\xad'`,
         `a#b # comment`,
         `a 2>/dev/null b`,
@@ -30,6 +30,10 @@ test('matches bash', async () => {
         `{a: 1}`,
         `a "$" $ b`
     ]
+    // bash 3.2, which macOS ships, does not support \u and \U
+    const unicode = `$'\\u4e2d\\U0001f600'`
+    assert.deepEqual(argv(unicode), ['中😀'])
+    if (Number.parseInt(await bash('echo $BASH_VERSION')) >= 5) cases.push(unicode)
     // {a: 1} is not a brace expansion in bash, it only checks that blanks still split
     for (const input of cases.filter((c) => !/[^2]?>/.test(c))) {
         assert.deepEqual(argv(input), await bashArgv(input), input)

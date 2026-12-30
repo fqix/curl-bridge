@@ -7,7 +7,13 @@ import type { RequestConfig } from '../src/index.ts'
 const exec = promisify(execFile)
 
 /** Not affected by ~/.curlrc or proxy variables */
-const env = { PATH: process.env.PATH, HOME: '/nonexistent', NO_PROXY: '*', LC_ALL: 'en_US.UTF-8' }
+const env = {
+    PATH: process.env.PATH,
+    HOME: '/nonexistent',
+    NO_PROXY: '*',
+    // Each system may lack the locale of the other
+    LC_ALL: process.platform === 'darwin' ? 'en_US.UTF-8' : 'C.UTF-8'
+}
 
 export async function bash(script: string, cwd?: string): Promise<string> {
     const { stdout } = await exec('bash', ['-c', script], { env, cwd, timeout: 20_000 })
