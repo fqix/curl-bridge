@@ -1,0 +1,45 @@
+{
+  "name": "curl-bridge",
+  "version": "0.1.0",
+  "description": "Convert between curl commands and Fetch Request objects, in both directions",
+  "license": "MIT",
+  "type": "module",
+  "keywords": [
+    "curl",
+    "fetch",
+    "request",
+    "http",
+    "parser"
+  ],
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/index.d.ts",
+        "default": "./dist/cjs/index.js"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "THIRD_PARTY_NOTICES"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && tsc -p tsconfig.cjs.json && echo '{\"type\":\"commonjs\"}' > dist/cjs/package.json",
+    "typecheck": "tsc",
+    "pretest": "npm run build",
+    "test": "node --test 'test/*.test.ts'",
+    "gen:options": "node scripts/gen-options.ts",
+    "prepublishOnly": "npm run typecheck && npm test"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^7.1.2"
+  }
+}
