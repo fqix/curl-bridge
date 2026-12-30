@@ -14,10 +14,15 @@ test('repeated headers become an array, cookies are joined', () => {
     assert.deepEqual(headers, { 'X-A': ['1', '2', '3'], Cookie: 'a=1; b=2' })
 })
 
-test('the body is a Buffer over exactly its bytes', () => {
+test('the body is a Uint8Array over exactly its bytes', () => {
     const { body, headers } = config(`curl a.com --json '{"a":"中"}'`)
-    assert.ok(Buffer.isBuffer(body))
-    assert.equal(body.toString(), '{"a":"中"}')
+    assert.equal(new TextDecoder().decode(body), '{"a":"中"}')
+    // Small files read by Node are views of a shared pool, which axios would send as a whole
+    const pooled = Buffer.from([0xff, 1]).subarray(0, 2)
+    const { ir } = parseCurl('curl a.com --data-binary @f', { readFile: () => pooled })
+    for (const bytes of [body, toConfig(ir).body, config('curl a.com -F a=1').body]) {
+        assert.equal(bytes?.byteLength, bytes?.buffer.byteLength)
+    }
     assert.equal(headers['Content-Type'], 'application/json')
     assert.equal('body' in config('curl a.com'), false)
 })

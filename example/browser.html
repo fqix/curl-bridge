@@ -1,0 +1,72 @@
+<!doctype html>
+<!-- Parse and format curl commands in the browser, nothing is sent -->
+<!-- Run: npm run build && python3 -m http.server 8080 --bind 127.0.0.1, then open http://127.0.0.1:8080/example/browser.html -->
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>curl-bridge in the browser</title>
+        <style>
+            body {
+                font: 15px/1.5 system-ui, sans-serif;
+                max-width: 760px;
+                margin: 2rem auto;
+                padding: 0 1rem;
+            }
+            textarea,
+            pre {
+                box-sizing: border-box;
+                width: 100%;
+                padding: 0.75rem;
+                border: 1px solid #bbb;
+                border-radius: 6px;
+                font: 13px/1.5 ui-monospace, monospace;
+                white-space: pre-wrap;
+                overflow-wrap: anywhere;
+            }
+            .problem {
+                color: #a33;
+            }
+        </style>
+    </head>
+    <body>
+        <h1>curl-bridge</h1>
+        <label for="command">curl command</label>
+        <textarea id="command" rows="6">
+curl 'https://example.com/api?token=abc&amp;page=1' -H 'x-api-key: secret' -b 'sid=1' --json '{"text": "it'\''s 中文"}'</textarea
+        >
+        <p id="problems" class="problem"></p>
+        <h2>Request</h2>
+        <pre id="request"></pre>
+        <h2>Formatted, without secrets</h2>
+        <pre id="formatted"></pre>
+        <script type="module">
+            import { configToCurl, curlToConfig, curlToRequest } from '../dist/index.js'
+
+            const element = (id) => document.getElementById(id)
+
+            async function update() {
+                const command = element('command').value
+                element('request').textContent = element('formatted').textContent = ''
+                try {
+                    const { config, settings } = curlToConfig(command)
+                    const { body, ...rest } = config
+                    element('request').textContent =
+                        JSON.stringify(rest, null, 2) + (body ? `\n\n${new TextDecoder().decode(body)}` : '')
+                    element('formatted').textContent = await configToCurl(config, {
+                        settings,
+                        multiline: true,
+                        redact: { headers: ['x-api-key'], params: ['token'] }
+                    })
+                    // Warnings include the headers that fetch cannot send from a page, such as Cookie
+                    const { warnings } = curlToRequest(command)
+                    element('problems').textContent = warnings.map((warning) => warning.message).join('\n')
+                } catch (error) {
+                    element('problems').textContent = error.message
+                }
+            }
+            element('command').addEventListener('input', update)
+            update()
+        </script>
+    </body>
+</html>

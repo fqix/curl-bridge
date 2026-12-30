@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { toCurl } from '../src/generate.ts'
 import { requestToCurl } from '../src/index.ts'
+import { parseCurl } from '../src/parse.ts'
 import { fromRequest, toRequest } from '../src/request.ts'
 import type { HttpRequestIR } from '../src/types.ts'
 
@@ -61,6 +62,39 @@ test('redact hides credentials', () => {
     assert.match(command, /X-Other: shown/)
     assert.match(command, /http:\/\/\*\*\*@proxy:1/)
     assert.match(toCurl(ir), /Bearer secret/)
+})
+
+test('redact hides more headers and URL parameters when asked', () => {
+    const ir = base({
+        url: 'http://a.com/?Token=secret&x=%7e%20+1&token=secret&tok%65n=secret&flag&token#access_token=secret&s=1',
+        headers: [
+            ['x-api-key', 'secret'],
+            ['Authorization', 'secret'],
+            ['Referer', 'http://b.com/?q=a?b&token=secret&x=1#token=secret'],
+            ['X-Other', 'shown']
+        ]
+    })
+    const command = toCurl(ir, { redact: { headers: ['X-Api-Key'], params: ['token', 'access_token'] } })
+    assert.doesNotMatch(command, /secret/)
+    assert.match(command, /X-Other: shown/)
+    assert.ok(command.includes('Referer: http://b.com/?q=a?b&token=***&x=1#token=***'), command)
+    assert.ok(command.includes(`?Token=***&x=%7e%20+1&token=***&tok%65n=***&flag&token#access_token=***&s=1'`), command)
+    assert.doesNotMatch(toCurl(ir, { redact: {} }), /Authorization: secret/)
+    assert.match(toCurl(ir, { redact: false }), /Authorization: secret/)
+})
+
+test('multiline puts each option on its own line', () => {
+    const ir = base({
+        method: 'PUT',
+        headers: [['Content-Type', 'text/plain']],
+        body: { type: 'raw', data: "it's\\\nhere" },
+        settings: { followRedirects: true }
+    })
+    const command = toCurl(ir, { multiline: true })
+    const lines = ["curl 'http://a.com/'", '-X PUT', "-H 'Content-Type: text/plain'", "--data-raw 'it'\\''s\\\nhere'", '-L']
+    assert.equal(command, lines.join(' \\\n  '))
+    assert.deepEqual(parseCurl(command), { ir, warnings: [] })
+    assert.equal(toCurl(base(), { multiline: true }), `curl 'http://a.com/'`)
 })
 
 test('untrusted content cannot become curl options or make curl read files', () => {
@@ -127,6 +161,17 @@ test('toRequest drops headers that fetch cannot send', () => {
     )
     assert.deepEqual([...request.headers.keys()], ['connection', 'host', 'x-a'])
     assert.equal(warnings.length, 2)
+})
+
+test('a Request without the body property keeps its body', async () => {
+    // Firefox does not have Request.body
+    const withoutBody = (init: RequestInit) => {
+        const request = new Request('http://a.com', init)
+        const clone = Object.defineProperty(new Request('http://a.com', init), 'body', { value: undefined })
+        return Object.defineProperty(request, 'clone', { value: () => clone })
+    }
+    assert.deepEqual((await fromRequest(withoutBody({ method: 'POST', body: 'x' }))).body, { type: 'raw', data: 'x' })
+    assert.equal((await fromRequest(withoutBody({}))).body, undefined)
 })
 
 test('fromRequest does not consume the original Request', async () => {

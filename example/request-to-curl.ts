@@ -9,8 +9,12 @@ const request = new Request('https://example.com/api/users', {
 })
 console.log(await requestToCurl(request))
 
-// Hide credentials such as Authorization and Cookie in logs; URL parameters and the body are kept
+// Hide credentials such as Authorization and Cookie in logs; the body is kept
 console.log(await requestToCurl(request, { redact: true }))
+
+// Hide more headers and URL parameters, and put each option on its own line
+const other = new Request('https://example.com/search?token=abc&q=1', { headers: { 'x-api-key': 'secret' } })
+console.log(await requestToCurl(other, { redact: { headers: ['x-api-key'], params: ['token'] }, multiline: true }))
 
 // The conversion reads a clone, so the original Request is still usable
 console.log('bodyUsed:', request.bodyUsed)

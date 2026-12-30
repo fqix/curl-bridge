@@ -17,4 +17,4 @@ for (const { message, start, end } of warnings) console.log(command.slice(start,
 // Pass only the variables the command needs, not all of process.env
 const { config } = curlToConfig(command, { env: { API_TOKEN: 'my-token' } })
 console.log(config.method, config.url, config.headers)
-console.log(config.body?.toString())
+console.log(new TextDecoder().decode(config.body))
