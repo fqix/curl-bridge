@@ -20,6 +20,7 @@ await requestToCurl(new Request('https://example.com', { method: 'POST', body: "
 | Example | Content |
 |---|---|
 | [curl-to-request.ts](example/curl-to-request.ts) | Turn a command copied from the browser into a `Request` and send it |
+| [paste-from-docs.ts](example/paste-from-docs.ts) | Commands from documentation, with a prompt, a variable and a here-document |
 | [request-to-curl.ts](example/request-to-curl.ts) | Print a `Request` as curl, and hide credentials |
 | [files.ts](example/files.ts) | File references and binary content |
 | [curl-version.ts](example/curl-version.ts) | Select the target version of curl |
@@ -43,6 +44,7 @@ Clone the repository, run `npm install`, then run an example such as `node examp
 ### Parse options
 
 - `readFile(path)`: reads files referenced by `-d @file` or `-F name=@file`. **It is not set by default, and file references throw**, so parsing an untrusted command never reads local files.
+- `env`: values for `$NAME` and `${NAME}`. Variables that are not listed are kept as is with a warning. **Do not pass all of `process.env` for untrusted commands**, since they could put any of your secrets in the request.
 - `curlVersion`: interprets the command as this curl version does, such as `'8.14.1'`. Defaults to the latest version.
 
 macOS and Linux distributions ship different curl versions. These are the known differences that affect the result:
@@ -84,9 +86,9 @@ const { url, body, ...rest } = config
 
 ## What is supported
 
-- Syntax: bash quoting, escapes, `$'...'`, line continuations, comments and redirections. `$VAR` and `$(...)` are not evaluated; they are kept as is with a warning. Windows cmd and PowerShell formats are not supported.
-- Options: `-X -H -d --data-* --json -F --form-string -G -I -u -b -A -e -L -k -x -m -g --compressed --url`.
-- Options that only affect output (`-s -o -v` and so on) are silently ignored. Other known but unsupported options give a warning.
+- Syntax: bash quoting, escapes, `$'...'`, line continuations, comments and redirections. Here-documents (`<<EOF`) and here-strings (`<<<`) are the content of `@-`. A `$` prompt, `sudo` and variable assignments before `curl` are skipped. `$(...)` and other expansions are not evaluated; they are kept as is with a warning. Windows cmd and PowerShell formats are not supported.
+- Options: `-X -H -d --data-* --json -F --form-string -G -I -u -b -A -e -r -L -k -x -m -g --compressed --url --url-query --oauth2-bearer --location-trusted`.
+- Options that only affect output (`-s -o -v` and so on) or the connection (`--connect-timeout --retry --http2` and so on) are silently ignored. Other known but unsupported options give a warning.
 - Anything that would give a wrong result if ignored throws a `CurlParseError`: `-T`, `-K`, `--next`, several URLs, and unknown options.
 - Parse errors and warnings carry `start` / `end`, pointing at the position in the command.
 

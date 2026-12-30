@@ -1,7 +1,7 @@
-import { parseArgs, type Arg } from './args.ts'
+import { excerpt, parseArgs, type Arg } from './args.ts'
 import { concatBytes, textOrBytes, toBytes, urlEncode, utf8ToByteString } from './encoding.ts'
 import { parseFormField } from './form.ts'
-import { tokenize } from './tokenize.ts'
+import { tokenize, type Token } from './tokenize.ts'
 import {
     CurlParseError,
     type FormPart,
@@ -22,6 +22,12 @@ export interface FromCurlOptions {
      * Defaults to the latest. macOS and Linux distributions differ because they ship different versions.
      */
     curlVersion?: string
+    /**
+     * Values for $NAME and ${NAME}; variables that are not listed are kept as is with a warning.
+     * Pass only what the command needs: with all of process.env, an untrusted command could
+     * put any of your secrets in the request.
+     */
+    env?: Readonly<Record<string, string | undefined>>
 }
 
 export interface ParseResult {
@@ -37,6 +43,14 @@ const OUTPUT_ONLY = new Set(
     styled-output trace trace-ascii trace-config trace-ids trace-time verbose write-out`.split(/\s+/)
 )
 
+/** Only affect how the connection is made or retried; the request content stays the same */
+const CONNECTION_ONLY = new Set(
+    `connect-timeout expect100-timeout happy-eyeballs-timeout-ms http1.0 http1.1 http2
+    http2-prior-knowledge http3 http3-only ipv4 ipv6 keepalive keepalive-cnt keepalive-time limit-rate
+    max-filesize retry retry-all-errors retry-connrefused retry-delay retry-max-time speed-limit
+    speed-time tcp-fastopen tcp-nodelay`.split(/\s+/)
+)
+
 /** Change the request itself, so ignoring them would give a wrong result */
 const UNSUPPORTED = new Set(['config', 'next', 'upload-file'])
 
@@ -46,23 +60,22 @@ const CHALLENGE_AUTH = new Set(['anyauth', 'digest', 'negotiate', 'ntlm', 'ntlm-
 /** Parse one curl command in bash syntax */
 export function parseCurl(command: string, options: FromCurlOptions = {}): ParseResult {
     const behavior = curlBehavior(options.curlVersion)
-    const { tokens, warnings } = tokenize(command)
-    const program = tokens[0]
-    if (!program || !/^(?:.*[\\/])?curl(?:\.exe)?$/.test(program.value)) {
-        throw new CurlParseError(
-            'Not a curl command',
-            program?.start ?? 0,
-            program?.end ?? command.length
-        )
-    }
-
+    const { tokens, warnings, ...input } = tokenize(command, options.env)
+    let { stdin } = input
     const fail = (message: string, at: { start: number; end: number }) =>
         new CurlParseError(message, at.start, at.end)
     const warn = (message: string, at: { start: number; end: number }) =>
         void warnings.push({ message, start: at.start, end: at.end })
+    const program = findProgram(tokens, warn, command.length)
+    const args = parseArgs(command, tokens.slice(program + 1), behavior.inlineValue)
     const readFile = (path: string, arg: Arg): Uint8Array => {
+        if (path === '-' && stdin !== undefined) {
+            const content = toBytes(stdin)
+            stdin = '' // it can only be read once
+            return content
+        }
         if (!options.readFile) {
-            throw fail(`--${arg.name} reads file ${path}, pass options.readFile to allow it`, arg)
+            throw fail(`Reading a file is not allowed, pass options.readFile: ${excerpt(command, arg)}`, arg)
         }
         return toBytes(options.readFile(path))
     }
@@ -75,6 +88,10 @@ export function parseCurl(command: string, options: FromCurlOptions = {}): Parse
     let json = false
     let user: { value: string; arg: Arg } | undefined
     let challengeAuth: Arg | undefined
+    let bearer = ''
+    let range = ''
+    let urlQueryArg: Arg | undefined
+    const urlQuery: string[] = []
     let userAgent = ''
     let referer = ''
     const cookies: string[] = []
@@ -107,11 +124,11 @@ export function parseCurl(command: string, options: FromCurlOptions = {}): Parse
             explicit.add(name.toLowerCase())
             headers.push([name, ''])
         } else {
-            warn(`Ignored malformed header ${line}`, arg)
+            warn(`Ignored malformed header: ${excerpt(command, arg)}`, arg)
         }
     }
 
-    for (const arg of parseArgs(tokens.slice(1), behavior.inlineValue)) {
+    for (const arg of args) {
         const { name, value, on } = arg
         switch (name) {
             case 'url':
@@ -141,6 +158,19 @@ export function parseCurl(command: string, options: FromCurlOptions = {}): Parse
             case 'user':
                 user = { value, arg }
                 break
+            case 'oauth2-bearer':
+                bearer = value
+                break
+            case 'range':
+                // curl completes a single number to an open range
+                range = /^\d+$/.test(value) ? `${value}-` : value
+                break
+            case 'url-query':
+                urlQuery.push(
+                    value.startsWith('+') ? value.slice(1) : urlEncodeField(value, arg, readFile)
+                )
+                urlQueryArg = arg
+                break
             case 'user-agent':
                 userAgent = value
                 break
@@ -169,14 +199,18 @@ export function parseCurl(command: string, options: FromCurlOptions = {}): Parse
                     parseFormField(value, name === 'form-string', {
                         readFile: (path) => readFile(path, arg),
                         decode: textOrBytes,
-                        warn: (message) => warn(message, arg),
-                        fail: (message) => fail(message, arg)
+                        warn: (message) => warn(`${message}: ${excerpt(command, arg)}`, arg),
+                        fail: (message) => fail(`${message}: ${excerpt(command, arg)}`, arg)
                     })
                 )
                 formArg = arg
                 break
             case 'location':
                 settings.followRedirects = on
+                break
+            case 'location-trusted':
+                settings.followRedirects = on
+                if (on) warn('--location-trusted is treated as --location: credentials stay on the host', arg)
                 break
             case 'insecure':
                 settings.insecure = on
@@ -188,14 +222,14 @@ export function parseCurl(command: string, options: FromCurlOptions = {}): Parse
                 settings.proxy = value
                 break
             case 'max-time': {
-                if (!/^\d+(\.\d*)?$/.test(value)) throw fail(`Invalid --max-time ${value}`, arg)
+                if (!/^\d+(\.\d*)?$/.test(value)) throw fail(`Invalid --max-time: ${excerpt(command, arg)}`, arg)
                 settings.timeoutMs = Math.round(Number(value) * 1000)
                 break
             }
             default:
                 if (UNSUPPORTED.has(name)) throw fail(`Option --${name} is not supported`, arg)
                 if (CHALLENGE_AUTH.has(name) && on) challengeAuth = arg
-                if (!OUTPUT_ONLY.has(name)) warn(`Option --${name} is ignored`, arg)
+                if (!OUTPUT_ONLY.has(name) && !CONNECTION_ONLY.has(name)) warn(`Option --${name} is ignored`, arg)
         }
     }
 
@@ -208,14 +242,18 @@ export function parseCurl(command: string, options: FromCurlOptions = {}): Parse
     const data = dataArg && textOrBytes(concatBytes(chunks))
     let query = get ? data : undefined
     if (query instanceof Uint8Array) throw fail('Binary data cannot be used with --get', dataArg!)
+    if (urlQueryArg && query === undefined) query = urlQuery.join('&')
+    else if (urlQueryArg) warn('curl ignores --url-query when --get has data', urlQueryArg)
     query &&= convertEscapes(query, behavior.queryEscapeCase)
-    const { url, userInfo } = resolveUrl(urlArg, globoff, query, behavior, warn)
+    const { url, userInfo } = resolveUrl(command, urlArg, globoff, query, behavior, warn)
 
     const addDefault = (name: string, value: string) => {
         if (value && !explicit.has(name.toLowerCase())) headers.push([name, value])
     }
     const credentials = user?.value ?? userInfo
-    if (credentials && challengeAuth) {
+    if (bearer) {
+        addDefault('Authorization', `Bearer ${bearer}`)
+    } else if (credentials && challengeAuth) {
         warn(`Credentials are dropped, --${challengeAuth.name} is not supported`, challengeAuth)
     } else if (credentials) {
         if (user && !user.value.includes(':')) {
@@ -242,28 +280,45 @@ export function parseCurl(command: string, options: FromCurlOptions = {}): Parse
         // The Content-Type needs a boundary, which the sender generates
         const custom = headers.find(([name]) => name.toLowerCase() === 'content-type')?.[1]
         if (custom && !/^multipart\/form-data\b/i.test(custom)) {
-            warn(`Content-Type ${custom} is replaced by multipart/form-data`, formArg)
+            warn('The given Content-Type is replaced by multipart/form-data', formArg)
         }
         ir.headers = headers.filter(([name]) => name.toLowerCase() !== 'content-type')
         ir.body = { type: 'multipart', parts }
     } else if (data !== undefined && !get) {
         if (!json) addDefault('Content-Type', 'application/x-www-form-urlencoded')
+        // With a body, curl describes the range of the upload instead
+        if (range) addDefault('Content-Range', `bytes ${range}/${toBytes(data).length}`)
         ir.body = { type: 'raw', data }
+    } else if (range) {
+        addDefault('Range', `bytes=${range}`)
     }
     return { ir, warnings }
+}
+
+/** Skip what documentation puts before curl: a prompt, variable assignments and sudo */
+function findProgram(
+    tokens: Token[],
+    warn: (message: string, at: Token) => void,
+    commandLength: number
+): number {
+    let i = /^[$%]$/.test(tokens[0]?.value ?? '') ? 1 : 0
+    for (; i < tokens.length; i++) {
+        const token = tokens[i]!
+        const variable = /^([A-Za-z_]\w*)=/.exec(token.value)?.[1]
+        if (variable) warn(`Assignment of ${variable} is ignored`, token)
+        else if (token.value !== 'sudo') break
+    }
+    const program = tokens[i]
+    if (!program || !/^(?:.*[\\/])?curl(?:\.exe)?$/.test(program.value)) {
+        throw new CurlParseError('Not a curl command', program?.start ?? 0, program?.end ?? commandLength)
+    }
+    return i
 }
 
 /** Get the content of one --data* option the way set_data does in curl */
 function readData(arg: Arg, readFile: (path: string, arg: Arg) => Uint8Array): Uint8Array {
     const { name, value } = arg
-    if (name === 'data-urlencode') {
-        // [name]=content or [name]@file: only the content is encoded. With neither, all of it is content
-        const at = value.includes('=') ? value.indexOf('=') : value.indexOf('@')
-        const field = value.slice(0, Math.max(at, 0))
-        const content = value.slice(at + 1)
-        const bytes = value[at] === '@' ? readFile(content, arg) : toBytes(content)
-        return toBytes((field && `${field}=`) + urlEncode(bytes))
-    }
+    if (name === 'data-urlencode') return toBytes(urlEncodeField(value, arg, readFile))
     if (!value.startsWith('@') || name === 'data-raw') return toBytes(value)
     const bytes = readFile(value.slice(1), arg)
     // -d @file strips newlines and NUL, --data-binary and --json keep them
@@ -272,7 +327,21 @@ function readData(arg: Arg, readFile: (path: string, arg: Arg) => Uint8Array): U
         : bytes
 }
 
+/** [name]=content or [name]@file: only the content is encoded. With neither, all of it is content */
+function urlEncodeField(
+    value: string,
+    arg: Arg,
+    readFile: (path: string, arg: Arg) => Uint8Array
+): string {
+    const at = value.includes('=') ? value.indexOf('=') : value.indexOf('@')
+    const field = value.slice(0, Math.max(at, 0))
+    const content = value.slice(at + 1)
+    const bytes = value[at] === '@' ? readFile(content, arg) : toBytes(content)
+    return (field && `${field}=`) + urlEncode(bytes)
+}
+
 function resolveUrl(
+    command: string,
     arg: Arg,
     globoff: boolean,
     query: string | undefined,
@@ -305,7 +374,7 @@ function resolveUrl(
             url.password = ''
         }
     } catch {
-        throw new CurlParseError(`Invalid URL ${arg.value}`, arg.start, arg.end)
+        throw new CurlParseError(`Invalid URL ${excerpt(command, arg)}`, arg.start, arg.end)
     }
     if (url.protocol !== 'http:' && url.protocol !== 'https:') {
         throw new CurlParseError(`Unsupported protocol ${url.protocol}`, arg.start, arg.end)
