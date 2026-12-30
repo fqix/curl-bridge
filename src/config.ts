@@ -1,5 +1,3 @@
-import { Buffer } from 'node:buffer'
-import { randomUUID } from 'node:crypto'
 import { byteStringToUtf8, concatBytes, textOrBytes, toBytes, utf8ToByteString } from './encoding.ts'
 import type { FormPart, HttpRequestIR } from './types.ts'
 
@@ -9,8 +7,8 @@ export interface RequestConfig {
     url: string
     /** Repeated headers become an array */
     headers: Record<string, string | string[]>
-    /** Always a Buffer, so that no client re-encodes it; multipart is already serialized */
-    body?: Buffer
+    /** Always bytes, so that no client re-encodes them; multipart is already serialized */
+    body?: Uint8Array
 }
 
 type HeaderValue = string | number | boolean | readonly string[] | null | undefined
@@ -46,12 +44,12 @@ export function toConfig(ir: HttpRequestIR): RequestConfig {
 
     const config: RequestConfig = { method: ir.method, url: ir.url, headers }
     if (ir.body?.type === 'raw') {
-        config.body = toBuffer(toBytes(ir.body.data))
+        config.body = exactBytes(toBytes(ir.body.data))
     } else if (ir.body) {
         const { body, contentType } = serializeMultipart(ir.body.parts)
         delete headers[names.get('content-type') ?? '']
         headers['Content-Type'] = contentType
-        config.body = toBuffer(body)
+        config.body = body
     }
     return config
 }
@@ -94,8 +92,9 @@ export async function setBody(ir: HttpRequestIR, bytes: Uint8Array): Promise<voi
     }
 }
 
-function toBuffer(bytes: Uint8Array): Buffer {
-    return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+/** axios sends the whole ArrayBuffer behind a view, so the view has to cover all of it */
+function exactBytes(bytes: Uint8Array): Uint8Array {
+    return bytes.byteLength === bytes.buffer.byteLength ? bytes : Uint8Array.from(bytes)
 }
 
 /**
@@ -103,7 +102,9 @@ function toBuffer(bytes: Uint8Array): Buffer {
  * rewrites \n to \r\n, and adds application/octet-stream to files without a type.
  */
 export function serializeMultipart(parts: FormPart[]): { body: Uint8Array; contentType: string } {
-    const boundary = `----curl-bridge-${randomUUID()}`
+    // Not randomUUID, which browsers only offer on secure pages
+    const random = crypto.getRandomValues(new Uint8Array(16))
+    const boundary = `----curl-bridge-${Array.from(random, (b) => b.toString(16).padStart(2, '0')).join('')}`
     const escape = (text: string) =>
         text.replace(/["\r\n]/g, (c) => ({ '"': '%22', '\r': '%0D', '\n': '%0A' })[c]!)
     const chunks: Uint8Array[] = []
@@ -131,7 +132,7 @@ async function parseMultipart(
     if (!/^multipart\/form-data\b/i.test(contentType)) return undefined
     let form: FormData
     try {
-        form = await new Response(bytes, {
+        form = await new Response(bytes as Uint8Array<ArrayBuffer>, {
             headers: { 'content-type': contentType }
         }).formData()
     } catch {

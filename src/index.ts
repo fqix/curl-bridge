@@ -1,5 +1,5 @@
 import { fromConfig, toConfig, type RequestConfig, type RequestConfigInput } from './config.ts'
-import { toCurl, type ToCurlOptions } from './generate.ts'
+import { toCurl, type RedactOptions, type ToCurlOptions } from './generate.ts'
 import { parseCurl, type FromCurlOptions } from './parse.ts'
 import { fromRequest, toRequest } from './request.ts'
 import { CurlParseError, type CurlSettings, type CurlWarning } from './types.ts'
@@ -9,6 +9,7 @@ export type {
     CurlSettings,
     CurlWarning,
     FromCurlOptions,
+    RedactOptions,
     RequestConfig,
     RequestConfigInput,
     ToCurlOptions

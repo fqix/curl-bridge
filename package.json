@@ -36,7 +36,7 @@
   },
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json && tsc -p tsconfig.cjs.json && echo '{\"type\":\"commonjs\"}' > dist/cjs/package.json",
-    "typecheck": "tsc",
+    "typecheck": "tsc && tsc -p tsconfig.browser.json",
     "pretest": "npm run build",
     "test": "node --test 'test/*.test.ts'",
     "gen:options": "node scripts/gen-options.ts",

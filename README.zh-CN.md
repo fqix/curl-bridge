@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-curl 命令与标准 Fetch `Request` 双向转换。也可以配合 axios、got、undici、ky 和 `node:http` 使用。零运行时依赖，同时支持 ESM 和 CommonJS，需要 Node 20 及以上。
+curl 命令与标准 Fetch `Request` 双向转换。也可以配合 axios、got、undici、ky 和 `node:http` 使用。零运行时依赖，同时支持 ESM 和 CommonJS，可在 Node 20 及以上和浏览器中运行。
 
 ```ts
 import { curlToRequest, requestToCurl } from 'curl-bridge'
@@ -25,9 +25,10 @@ await requestToCurl(new Request('https://example.com', { method: 'POST', body: "
 | [files.ts](example/files.ts) | 文件引用和二进制内容 |
 | [curl-version.ts](example/curl-version.ts) | 指定目标 curl 版本 |
 | [commonjs.cjs](example/commonjs.cjs) | 在 CommonJS 项目里用 `require` |
+| [browser.html](example/browser.html) | 在网页里解析和格式化命令 |
 | [http-clients/](example/http-clients) | axios、got、undici、ky 和 `node:http` |
 
-克隆仓库并执行 `npm install` 后即可运行，如 `node example/curl-to-request.ts`（需要 Node 22.18 及以上）。`commonjs.cjs` 要先执行 `npm run build`，各 HTTP 库的例子要先安装对应的库，命令写在文件开头。
+克隆仓库并执行 `npm install` 后即可运行，如 `node example/curl-to-request.ts`（需要 Node 22.18 及以上）。`commonjs.cjs` 和 `browser.html` 要先执行 `npm run build`，各 HTTP 库的例子要先安装对应的库，命令写在文件开头。
 
 ## API
 
@@ -35,7 +36,7 @@ await requestToCurl(new Request('https://example.com', { method: 'POST', body: "
 |---|---|
 | `curlToRequest(command, options?)` | curl → `{ request, settings, warnings }` |
 | `requestToCurl(request, options?)` | `Request` → curl，异步，不消费原 `Request` |
-| `curlToConfig(command, options?)` | curl → `{ config, settings, warnings }`，`config` 是普通对象 `{ method, url, headers, body }` |
+| `curlToConfig(command, options?)` | curl → `{ config, settings, warnings }`，`config` 是普通对象 `{ method, url, headers, body }`，`body` 是 `Uint8Array` |
 | `configToCurl(input, options?)` | `{ method, url, headers, body }` → curl，异步 |
 
 - `settings`：命令里不属于 HTTP 报文的设置：`followRedirects`、`insecure`、`proxy`、`timeoutMs`、`compressed`。
@@ -58,7 +59,8 @@ macOS 与各 Linux 发行版自带的 curl 版本不同，已知会影响结果�
 
 ### 生成选项
 
-- `redact`：隐藏 `Authorization`、`Cookie`、`Proxy-Authorization` 的值，以及 URL 和代理地址中的用户名密码。**URL 参数、body 和其他 header 不处理。**
+- `multiline`：每个选项单独一行。
+- `redact`：传 `true` 时，隐藏 `Authorization`、`Cookie`、`Proxy-Authorization` 的值，以及 URL 和代理地址中的用户名密码。要隐藏更多内容，传 `{ headers: ['X-Api-Key'], params: ['token'] }`，名称不区分大小写，`Referer` 里的同名参数也会隐藏。**body 始终不处理。**
 - `writeFile(data, suggestedName)`：保存不适合写进命令行的内容，返回路径，用于二进制内容和超过 100 KB 的文本。不提供时，遇到二进制内容会抛错，长文本则直接写进命令，可能超过系统的参数长度上限。
 - `settings`：补充请求本身带不了的设置，如 `{ insecure: true }` 会加上 `-k`。
 
@@ -95,7 +97,7 @@ const { url, body, ...rest } = config
 ## 与 curl 的差别
 
 - `Request` 不能表达代理、忽略证书和超时，GET / HEAD 也不能带 body（会抛 `TypeError`）。
-- Node 的 `fetch` 会忽略 `Host`，也不能发送 `Transfer-Encoding`、`Expect` 等 header，转换时去掉并给出警告。
+- Node 的 `fetch` 会忽略 `Host`，也不能发送 `Transfer-Encoding`、`Expect` 等 header，转换时去掉并给出警告。浏览器不允许网页设置的 header（如 `Cookie`）也一样。
 - URL 按 WHATWG 规则规范化，如 query 中的 `'` 会变成 `%27`。
 - 从 `Request` 读取 multipart 时，文本字段自带的 `Content-Type` 会丢失，非 UTF-8 的文本字段会被解码成替换字符。
 - curl 自己默认添加的 `User-Agent`、`Accept` 不出现在结果中。

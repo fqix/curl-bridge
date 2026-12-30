@@ -7,16 +7,28 @@ export interface ToCurlOptions {
      * Used for binary content, which throws without it, and for text over 100 KB, which is inlined without it.
      */
     writeFile?: (data: Uint8Array, suggestedName: string) => string
-    /** Hide the values of Authorization, Cookie and Proxy-Authorization, and credentials in the URL and proxy */
-    redact?: boolean
+    /**
+     * Hide the values of Authorization, Cookie and Proxy-Authorization, and credentials in the URL
+     * and proxy. Pass an object to hide more; the body is never changed.
+     */
+    redact?: boolean | RedactOptions
+    /** Put each option on its own line */
+    multiline?: boolean
     /** Settings a request cannot carry, such as insecure (-k) or proxy (-x) */
     settings?: CurlSettings
+}
+
+export interface RedactOptions {
+    /** More header names, case-insensitive, such as X-Api-Key */
+    headers?: readonly string[]
+    /** Names of parameters in the URL and the Referer, case-insensitive, such as token */
+    params?: readonly string[]
 }
 
 const TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
 /** Linux limits a single argument to 128 KB */
 const MAX_INLINE_BYTES = 100_000
-const SENSITIVE = /^(authorization|cookie|proxy-authorization)$/i
+const SENSITIVE_HEADERS = ['authorization', 'cookie', 'proxy-authorization']
 
 /** Generate a curl command that can be pasted into bash / zsh */
 export function toCurl(ir: HttpRequestIR, options: ToCurlOptions = {}): string {
@@ -24,20 +36,27 @@ export function toCurl(ir: HttpRequestIR, options: ToCurlOptions = {}): string {
     if (url.protocol !== 'http:' && url.protocol !== 'https:') {
         throw new TypeError(`Unsupported protocol ${url.protocol}`)
     }
-    if (options.redact && (url.username || url.password)) {
+    const redact = options.redact === true ? {} : options.redact || undefined
+    const secretHeaders = new Set(
+        redact && [...SENSITIVE_HEADERS, ...(redact.headers ?? []).map((name) => name.toLowerCase())]
+    )
+    if (redact && (url.username || url.password)) {
         url.username = '***'
         url.password = ''
     }
+    const secretParams = new Set(redact?.params?.map((name) => name.toLowerCase()))
+    const href = redactParams(url.href, secretParams)
     if (!TOKEN.test(ir.method)) throw new TypeError(`Invalid method ${ir.method}`)
 
+    /** One entry per option, together with its value */
     const args: string[] = []
     // Without -g, curl expands [] and {} in the URL
-    if (/[[\]{}]/.test(url.href)) args.push('-g')
-    args.push(quote(url.href))
+    if (/[[\]{}]/.test(href)) args.push('-g')
+    args.push(quote(href))
 
     // Omit -X when curl picks the same method: -X also forces it on redirected requests
     if (ir.method === 'HEAD' && !ir.body) args.push('-I')
-    else if (ir.method !== (ir.body ? 'POST' : 'GET')) args.push('-X', quote(ir.method))
+    else if (ir.method !== (ir.body ? 'POST' : 'GET')) args.push(`-X ${quote(ir.method)}`)
 
     let hasContentType = false
     for (const [name, value] of ir.headers) {
@@ -51,8 +70,10 @@ export function toCurl(ir: HttpRequestIR, options: ToCurlOptions = {}): string {
             if (ir.body?.type === 'multipart') continue
             hasContentType = true
         }
-        const shown = options.redact && SENSITIVE.test(name) ? '***' : value.trim()
-        args.push('-H', quote(shown ? `${name}: ${shown}` : `${name};`))
+        let shown = secretHeaders.has(lower) ? '***' : value.trim()
+        // The previous page often has the same parameters
+        if (lower === 'referer') shown = redactParams(shown, secretParams)
+        args.push(`-H ${quote(shown ? `${name}: ${shown}` : `${name};`)}`)
     }
 
     const save = (data: Uint8Array, suggestedName: string): string => {
@@ -67,12 +88,12 @@ export function toCurl(ir: HttpRequestIR, options: ToCurlOptions = {}): string {
         isText(data) && (!options.writeFile || toBytes(data).length <= MAX_INLINE_BYTES)
     if (ir.body?.type === 'raw') {
         // curl adds application/x-www-form-urlencoded by default
-        if (!hasContentType) args.push('-H', quote('Content-Type:'))
+        if (!hasContentType) args.push(`-H ${quote('Content-Type:')}`)
         const { data } = ir.body
-        if (isInline(data)) args.push('--data-raw', quote(data))
-        else args.push('--data-binary', quote(`@${save(toBytes(data), 'body.bin')}`))
+        if (isInline(data)) args.push(`--data-raw ${quote(data)}`)
+        else args.push(`--data-binary ${quote(`@${save(toBytes(data), 'body.bin')}`)}`)
     } else if (ir.body) {
-        for (const part of ir.body.parts) args.push(...formArgs(part, isInline, save))
+        for (const part of ir.body.parts) args.push(formArg(part, isInline, save))
     }
 
     const { followRedirects, insecure, proxy, timeoutMs, compressed } = {
@@ -83,24 +104,33 @@ export function toCurl(ir: HttpRequestIR, options: ToCurlOptions = {}): string {
     if (insecure) args.push('-k')
     if (compressed) args.push('--compressed')
     if (proxy) {
-        const shown = options.redact ? proxy.replace(/^([a-z0-9]+:\/\/)?.*@/i, '$1***@') : proxy
-        args.push('-x', quote(shown))
+        const shown = redact ? proxy.replace(/^([a-z0-9]+:\/\/)?.*@/i, '$1***@') : proxy
+        args.push(`-x ${quote(shown)}`)
     }
-    if (timeoutMs) args.push('-m', String(timeoutMs / 1000))
-    return `curl ${args.join(' ')}`
+    if (timeoutMs) args.push(`-m ${timeoutMs / 1000}`)
+    return `curl ${args.join(options.multiline ? ' \\\n  ' : ' ')}`
 }
 
-function formArgs(
+/** Hide the values of the named parameters of a URL without touching how the others are written */
+function redactParams(url: string, names: Set<string>): string {
+    // The fragment too, since some logins return tokens there
+    return url.replace(/([?&#])([^?&#=]*)=[^&#]*/g, (pair, separator: string, name: string) => {
+        const [decoded = ''] = new URLSearchParams(name).keys()
+        return names.has(decoded.toLowerCase()) ? `${separator}${name}=***` : pair
+    })
+}
+
+function formArg(
     part: FormPart,
     isInline: (data: string | Uint8Array) => data is string,
     save: (data: Uint8Array, suggestedName: string) => string
-): [string, string] {
+): string {
     const { name, data, filename, contentType } = part
     if (/[=\0]/.test(name)) {
         throw new TypeError(`Form field name ${JSON.stringify(name)} cannot be used with curl`)
     }
     if (isInline(data) && filename === undefined && !contentType) {
-        return ['--form-string', quote(`${name}=${data}`)]
+        return `--form-string ${quote(`${name}=${data}`)}`
     }
 
     const content = isInline(data)
@@ -119,7 +149,7 @@ function formArgs(
         }
         spec += `;type=${contentType}`
     }
-    return ['-F', quote(spec)]
+    return `-F ${quote(spec)}`
 }
 
 /** A command line argument cannot contain NUL */

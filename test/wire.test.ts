@@ -256,8 +256,8 @@ test('random IR: parseCurl(toCurl(ir)) restores it and the real curl sends the s
 
     for (let i = 0; i < samples.length; i += 12) {
         await Promise.all(
-            samples.slice(i, i + 12).map(async (ir) => {
-                const command = toCurl(ir)
+            samples.slice(i, i + 12).map(async (ir, index) => {
+                const command = toCurl(ir, { multiline: index % 2 === 0 })
                 assert.deepEqual(parseCurl(command), { ir, warnings: [] }, command)
                 const received = await sendWithCurl(command)
                 assert.equal(server.origin + received.path, ir.url)

@@ -2,7 +2,8 @@ import { byteStringToUtf8, utf8ToByteString } from './encoding.ts'
 import { serializeMultipart, setBody } from './config.ts'
 import type { CurlWarning, HttpRequestIR } from './types.ts'
 
-type FetchBody = NonNullable<ConstructorParameters<typeof Response>[0]>
+/** The DOM types only accept views of an ArrayBuffer, not of a SharedArrayBuffer */
+type FetchBody = string | Uint8Array<ArrayBuffer>
 
 /**
  * Convert to a standard Request. What it cannot express (proxy, insecure, ...) is reported in warnings.
@@ -26,10 +27,10 @@ export function toRequest(ir: HttpRequestIR): { request: Request; warnings: Curl
 
     let body: FetchBody | undefined
     if (ir.body?.type === 'raw') {
-        body = ir.body.data
+        body = ir.body.data as FetchBody
     } else if (ir.body) {
         const multipart = serializeMultipart(ir.body.parts)
-        body = multipart.body
+        body = multipart.body as FetchBody
         headers.set('content-type', multipart.contentType)
     }
 
@@ -42,6 +43,10 @@ export function toRequest(ir: HttpRequestIR): { request: Request; warnings: Curl
     // A string body gets text/plain automatically; drop it when the IR has no Content-Type
     if (ir.body?.type === 'raw' && !headers.has('content-type')) {
         request.headers.delete('content-type')
+    }
+    // Browsers silently ignore headers that scripts may not set, such as Cookie
+    for (const name of headers.keys()) {
+        if (!request.headers.has(name)) warn(`Header ${name} is dropped: not allowed by this browser`)
     }
     return { request, warnings }
 }
@@ -72,6 +77,10 @@ export async function fromRequest(request: Request): Promise<HttpRequestIR> {
         headers: [...copy.headers].map(([name, value]) => [name, byteStringToUtf8(value)]),
         settings: { followRedirects: copy.redirect === 'follow' }
     }
-    if (copy.body) await setBody(ir, new Uint8Array(await copy.arrayBuffer()))
+    if (copy.body !== null) {
+        const bytes = new Uint8Array(await copy.arrayBuffer())
+        // Without Request.body (Firefox), an empty body looks like no body
+        if (copy.body || bytes.length > 0) await setBody(ir, bytes)
+    }
     return ir
 }
