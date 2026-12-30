@@ -3,6 +3,10 @@
   "version": "0.1.0",
   "description": "Convert between curl commands and Fetch Request objects, in both directions",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fqix/curl-bridge.git"
+  },
   "type": "module",
   "keywords": [
     "curl",
