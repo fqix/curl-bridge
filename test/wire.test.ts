@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { toCurl } from '../src/generate.ts'
-import { toHttpOptions } from '../src/http.ts'
+import { toConfig } from '../src/config.ts'
 import { curlToRequest, requestToCurl } from '../src/index.ts'
 import { parseCurl } from '../src/parse.ts'
 import { fromRequest } from '../src/request.ts'
@@ -134,7 +134,7 @@ const CURL_COMMANDS = [
     `curl HOST/no-scheme`
 ]
 
-test('curl to Request, to HttpOptions and back to curl all send the same as the original command', async (t) => {
+test('curl to Request, to RequestConfig and back to curl all send the same as the original command', async (t) => {
     await Promise.all(
         CURL_COMMANDS.map((template) =>
             t.test(template, async () => {
@@ -148,7 +148,7 @@ test('curl to Request, to HttpOptions and back to curl all send the same as the 
                 const [real, viaFetch, viaNodeHttp, viaCurl] = await Promise.all([
                     sendWithCurl(command, dir),
                     sendWithFetch(request),
-                    sendWithNodeHttp(toHttpOptions(ir)),
+                    sendWithNodeHttp(toConfig(ir)),
                     sendWithCurl(regenerated)
                 ])
                 const expected = comparable(real, explicit)
@@ -215,7 +215,7 @@ test('random IR: parseCurl(toCurl(ir)) restores it and the real curl sends the s
             method: 'POST',
             url: new URL(`/${encodeURIComponent(text(4))}?q=${encodeURIComponent(text(4))}`, server.origin).href,
             headers: [['X-Text', text(6).replace(/[\r\n]/g, '').trim()]],
-            options: {}
+            settings: {}
         }
         if (random(2)) {
             ir.headers.push(['Content-Type', 'text/plain'])

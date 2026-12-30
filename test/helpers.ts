@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { createServer, request as httpRequest } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { promisify } from 'node:util'
-import type { HttpOptions } from '../src/index.ts'
+import type { RequestConfig } from '../src/index.ts'
 
 const exec = promisify(execFile)
 
@@ -63,7 +63,7 @@ export async function sendWithFetch(request: Request): Promise<Received> {
     return decodeEcho(res.headers.get('x-echo')!)
 }
 
-export function sendWithNodeHttp({ url, body, ...options }: HttpOptions): Promise<Received> {
+export function sendWithNodeHttp({ url, body, ...options }: RequestConfig): Promise<Received> {
     return new Promise((resolve, reject) => {
         httpRequest(url, options, (res) => {
             res.resume()

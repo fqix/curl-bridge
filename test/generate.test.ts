@@ -9,12 +9,12 @@ const base = (extra: Partial<HttpRequestIR> = {}): HttpRequestIR => ({
     method: 'GET',
     url: 'http://a.com/',
     headers: [],
-    options: {},
+    settings: {},
     ...extra
 })
 
-test('transfer options', () => {
-    const options = {
+test('settings become curl options', () => {
+    const settings = {
         followRedirects: true,
         insecure: true,
         compressed: true,
@@ -22,16 +22,16 @@ test('transfer options', () => {
         timeoutMs: 1500
     }
     assert.equal(
-        toCurl(base({ options })),
+        toCurl(base({ settings })),
         `curl 'http://a.com/' -L -k --compressed -x 'http://p:1' -m 1.5`
     )
 })
 
-test('transfer adds what a Request cannot carry and overrides its redirect mode', async () => {
+test('settings adds what a Request cannot carry and overrides its redirect mode', async () => {
     const request = new Request('http://a.com')
     assert.equal(await requestToCurl(request), `curl 'http://a.com/' -L`)
     assert.equal(
-        await requestToCurl(request, { transfer: { followRedirects: false, insecure: true } }),
+        await requestToCurl(request, { settings: { followRedirects: false, insecure: true } }),
         `curl 'http://a.com/' -k`
     )
 })
@@ -54,7 +54,7 @@ test('redact hides credentials', () => {
             ['cookie', 'sid=secret'],
             ['X-Other', 'shown']
         ],
-        options: { proxy: 'http://me:p@secret@proxy:1' }
+        settings: { proxy: 'http://me:p@secret@proxy:1' }
     })
     const command = toCurl(ir, { redact: true })
     assert.doesNotMatch(command, /secret/)
@@ -132,7 +132,7 @@ test('toRequest drops headers that fetch cannot send', () => {
 test('fromRequest does not consume the original Request', async () => {
     const request = new Request('http://a.com', { method: 'POST', body: 'x', redirect: 'manual' })
     const ir = await fromRequest(request)
-    assert.equal(ir.options.followRedirects, false)
+    assert.equal(ir.settings.followRedirects, false)
     assert.equal(await request.text(), 'x')
 })
 

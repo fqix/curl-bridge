@@ -19,9 +19,9 @@ const command = `curl 'http://127.0.0.1:${port}/api/users?page=1' \\
   --data-raw $'{"name":"it\\'s me"}' \\
   --insecure`
 
-const { request, transfer, warnings } = curlToRequest(command)
-// Options a Request cannot express (here --insecure) are returned in transfer, with a warning
-console.log('transfer:', transfer)
+const { request, settings, warnings } = curlToRequest(command)
+// Options a Request cannot express (here --insecure) are returned in settings, with a warning
+console.log('settings:', settings)
 for (const warning of warnings) console.log('warning:', warning.message)
 
 const response = await fetch(request)

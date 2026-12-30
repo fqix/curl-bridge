@@ -1,5 +1,5 @@
 import { textOrBytes } from './encoding.ts'
-import { CurlParseError, type Warning } from './types.ts'
+import { CurlParseError, type CurlWarning } from './types.ts'
 
 export interface Token {
     value: string
@@ -27,9 +27,9 @@ const SIMPLE_ESCAPES: Record<string, string> = {
  * Split the first command into argv following bash rules.
  * Expansions and command substitutions are not run: they are kept as is with a warning.
  */
-export function tokenize(input: string): { tokens: Token[]; warnings: Warning[] } {
+export function tokenize(input: string): { tokens: Token[]; warnings: CurlWarning[] } {
     const tokens: Token[] = []
-    const warnings: Warning[] = []
+    const warnings: CurlWarning[] = []
     let i = 0
     let value = ''
     let start = -1 // -1 means outside a token, which tells an empty argument from no argument

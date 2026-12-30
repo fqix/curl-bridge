@@ -6,7 +6,7 @@ export interface HttpRequestIR {
     /** An array keeps order and duplicates; the multipart Content-Type is never listed here */
     headers: [name: string, value: string][]
     body?: HttpBody
-    options: TransferOptions
+    settings: CurlSettings
 }
 
 export type HttpBody =
@@ -20,8 +20,8 @@ export interface FormPart {
     contentType?: string
 }
 
-/** Options that affect the transfer but are not part of the HTTP message */
-export interface TransferOptions {
+/** Settings of a curl command that affect the transfer but are not part of the HTTP message */
+export interface CurlSettings {
     followRedirects?: boolean
     insecure?: boolean
     proxy?: string
@@ -29,7 +29,7 @@ export interface TransferOptions {
     compressed?: boolean
 }
 
-export interface Warning {
+export interface CurlWarning {
     message: string
     /** Position in the curl string, only set when parsing curl */
     start?: number

@@ -6,12 +6,12 @@ import {
     CurlParseError,
     type FormPart,
     type HttpRequestIR,
-    type TransferOptions,
-    type Warning
+    type CurlSettings,
+    type CurlWarning
 } from './types.ts'
 import { convertEscapes, curlBehavior, type CurlBehavior } from './version.ts'
 
-export interface ParseOptions {
+export interface FromCurlOptions {
     /**
      * Reads files referenced by -d @file, -F name=@file and so on.
      * Not set by default: file references throw, so parsing an untrusted string never reads local files.
@@ -26,7 +26,7 @@ export interface ParseOptions {
 
 export interface ParseResult {
     ir: HttpRequestIR
-    warnings: Warning[]
+    warnings: CurlWarning[]
 }
 
 /** Only affect what curl prints or saves, not the request, so they are silently ignored */
@@ -44,7 +44,7 @@ const UNSUPPORTED = new Set(['config', 'next', 'upload-file'])
 const CHALLENGE_AUTH = new Set(['anyauth', 'digest', 'negotiate', 'ntlm', 'ntlm-wb'])
 
 /** Parse one curl command in bash syntax */
-export function parseCurl(command: string, options: ParseOptions = {}): ParseResult {
+export function parseCurl(command: string, options: FromCurlOptions = {}): ParseResult {
     const behavior = curlBehavior(options.curlVersion)
     const { tokens, warnings } = tokenize(command)
     const program = tokens[0]
@@ -85,7 +85,7 @@ export function parseCurl(command: string, options: ParseOptions = {}): ParseRes
     let dataArg: Arg | undefined
     const parts: FormPart[] = []
     let formArg: Arg | undefined
-    const transfer: TransferOptions = {}
+    const settings: CurlSettings = {}
 
     const addHeaderLine = (line: string, arg: Arg) => {
         const colon = line.indexOf(':')
@@ -176,20 +176,20 @@ export function parseCurl(command: string, options: ParseOptions = {}): ParseRes
                 formArg = arg
                 break
             case 'location':
-                transfer.followRedirects = on
+                settings.followRedirects = on
                 break
             case 'insecure':
-                transfer.insecure = on
+                settings.insecure = on
                 break
             case 'compressed':
-                transfer.compressed = on
+                settings.compressed = on
                 break
             case 'proxy':
-                transfer.proxy = value
+                settings.proxy = value
                 break
             case 'max-time': {
                 if (!/^\d+(\.\d*)?$/.test(value)) throw fail(`Invalid --max-time ${value}`, arg)
-                transfer.timeoutMs = Math.round(Number(value) * 1000)
+                settings.timeoutMs = Math.round(Number(value) * 1000)
                 break
             }
             default:
@@ -236,7 +236,7 @@ export function parseCurl(command: string, options: ParseOptions = {}): ParseRes
         method: customMethod ?? (head ? 'HEAD' : formArg || (dataArg && !get) ? 'POST' : 'GET'),
         url,
         headers,
-        options: transfer
+        settings
     }
     if (formArg) {
         // The Content-Type needs a boundary, which the sender generates

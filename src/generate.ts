@@ -1,7 +1,7 @@
 import { toBytes } from './encoding.ts'
-import type { FormPart, HttpRequestIR, TransferOptions } from './types.ts'
+import type { CurlSettings, FormPart, HttpRequestIR } from './types.ts'
 
-export interface GenerateOptions {
+export interface ToCurlOptions {
     /**
      * Saves content that does not fit a command line and returns a path curl can read.
      * Used for binary content, which throws without it, and for text over 100 KB, which is inlined without it.
@@ -10,7 +10,7 @@ export interface GenerateOptions {
     /** Hide the values of Authorization, Cookie and Proxy-Authorization, and credentials in the URL and proxy */
     redact?: boolean
     /** Settings a request cannot carry, such as insecure (-k) or proxy (-x) */
-    transfer?: TransferOptions
+    settings?: CurlSettings
 }
 
 const TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
@@ -19,7 +19,7 @@ const MAX_INLINE_BYTES = 100_000
 const SENSITIVE = /^(authorization|cookie|proxy-authorization)$/i
 
 /** Generate a curl command that can be pasted into bash / zsh */
-export function toCurl(ir: HttpRequestIR, options: GenerateOptions = {}): string {
+export function toCurl(ir: HttpRequestIR, options: ToCurlOptions = {}): string {
     const url = new URL(ir.url)
     if (url.protocol !== 'http:' && url.protocol !== 'https:') {
         throw new TypeError(`Unsupported protocol ${url.protocol}`)
@@ -76,8 +76,8 @@ export function toCurl(ir: HttpRequestIR, options: GenerateOptions = {}): string
     }
 
     const { followRedirects, insecure, proxy, timeoutMs, compressed } = {
-        ...ir.options,
-        ...options.transfer
+        ...ir.settings,
+        ...options.settings
     }
     if (followRedirects) args.push('-L')
     if (insecure) args.push('-k')

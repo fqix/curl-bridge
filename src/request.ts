@@ -1,6 +1,6 @@
 import { byteStringToUtf8, utf8ToByteString } from './encoding.ts'
-import { serializeMultipart, setBody } from './http.ts'
-import type { HttpRequestIR, Warning } from './types.ts'
+import { serializeMultipart, setBody } from './config.ts'
+import type { CurlWarning, HttpRequestIR } from './types.ts'
 
 type FetchBody = NonNullable<ConstructorParameters<typeof Response>[0]>
 
@@ -8,8 +8,8 @@ type FetchBody = NonNullable<ConstructorParameters<typeof Response>[0]>
  * Convert to a standard Request. What it cannot express (proxy, insecure, ...) is reported in warnings.
  * The Request constructor throws a TypeError for GET / HEAD with a body.
  */
-export function toRequest(ir: HttpRequestIR): { request: Request; warnings: Warning[] } {
-    const warnings: Warning[] = []
+export function toRequest(ir: HttpRequestIR): { request: Request; warnings: CurlWarning[] } {
+    const warnings: CurlWarning[] = []
     const warn = (message: string) => void warnings.push({ message })
 
     const headers = new Headers()
@@ -20,9 +20,9 @@ export function toRequest(ir: HttpRequestIR): { request: Request; warnings: Warn
         else if (name.toLowerCase() !== 'content-length') headers.append(name, utf8ToByteString(value))
     }
 
-    if (ir.options.insecure) warn('insecure needs a custom dispatcher or agent')
-    if (ir.options.proxy) warn('proxy needs a custom dispatcher or agent')
-    if (ir.options.timeoutMs) warn('timeoutMs is not applied, pass a signal to fetch()')
+    if (ir.settings.insecure) warn('insecure needs a custom dispatcher or agent')
+    if (ir.settings.proxy) warn('proxy needs a custom dispatcher or agent')
+    if (ir.settings.timeoutMs) warn('timeoutMs is not applied, pass a signal to fetch()')
 
     let body: FetchBody | undefined
     if (ir.body?.type === 'raw') {
@@ -36,7 +36,7 @@ export function toRequest(ir: HttpRequestIR): { request: Request; warnings: Warn
     const request = new Request(ir.url, {
         method: ir.method,
         headers,
-        redirect: ir.options.followRedirects ? 'follow' : 'manual',
+        redirect: ir.settings.followRedirects ? 'follow' : 'manual',
         ...(body !== undefined && { body })
     })
     // A string body gets text/plain automatically; drop it when the IR has no Content-Type
@@ -70,7 +70,7 @@ export async function fromRequest(request: Request): Promise<HttpRequestIR> {
         method: copy.method,
         url: copy.url,
         headers: [...copy.headers].map(([name, value]) => [name, byteStringToUtf8(value)]),
-        options: { followRedirects: copy.redirect === 'follow' }
+        settings: { followRedirects: copy.redirect === 'follow' }
     }
     if (copy.body) await setBody(ir, new Uint8Array(await copy.arrayBuffer()))
     return ir

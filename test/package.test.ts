@@ -12,9 +12,9 @@ test('import and require expose the same API', async () => {
     for (const entry of [viaImport, viaRequire]) {
         assert.deepEqual(Object.keys(entry).sort(), [
             'CurlParseError',
-            'curlToHttpOptions',
+            'configToCurl',
+            'curlToConfig',
             'curlToRequest',
-            'httpOptionsToCurl',
             'requestToCurl'
         ])
         const { request } = entry.curlToRequest(`curl a.com -d 'x=1'`)

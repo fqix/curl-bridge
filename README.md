@@ -32,12 +32,12 @@ Clone the repository, run `npm install`, then run an example such as `node examp
 
 | Function | Purpose |
 |---|---|
-| `curlToRequest(command, options?)` | curl → `{ request, transfer, warnings }` |
+| `curlToRequest(command, options?)` | curl → `{ request, settings, warnings }` |
 | `requestToCurl(request, options?)` | `Request` → curl; async, does not consume the original `Request` |
-| `curlToHttpOptions(command, options?)` | curl → `{ options, transfer, warnings }`, where `options` is a plain `{ method, url, headers, body }` |
-| `httpOptionsToCurl(input, options?)` | `{ method, url, headers, body }` → curl; async |
+| `curlToConfig(command, options?)` | curl → `{ config, settings, warnings }`, where `config` is a plain `{ method, url, headers, body }` |
+| `configToCurl(input, options?)` | `{ method, url, headers, body }` → curl; async |
 
-- `transfer`: settings of the command that are not part of the HTTP message: `followRedirects`, `insecure`, `proxy`, `timeoutMs` and `compressed`.
+- `settings`: what the command sets that is not part of the HTTP message: `followRedirects`, `insecure`, `proxy`, `timeoutMs` and `compressed`.
 - `warnings`: what has no effect or cannot be expressed exactly.
 
 ### Parse options
@@ -58,15 +58,15 @@ macOS and Linux distributions ship different curl versions. These are the known 
 
 - `redact`: hides the values of `Authorization`, `Cookie` and `Proxy-Authorization`, and credentials in the URL and proxy address. **URL parameters, the body and other headers are not redacted.**
 - `writeFile(data, suggestedName)`: saves content that does not fit a command line, and returns its path. It is used for binary content and for text over 100 KB. Without it, binary content throws, and long text is written inline, which may exceed the argument length limit of the system.
-- `transfer`: adds settings a request cannot carry. For example, `{ insecure: true }` adds `-k`.
+- `settings`: adds settings a request cannot carry. For example, `{ insecure: true }` adds `-k`.
 
 ## HTTP clients
 
-Clients based on `fetch` take the `Request` directly. For the others, `curlToHttpOptions` returns options they all accept:
+Clients based on `fetch` take the `Request` directly. For the others, `curlToConfig` returns a config they all accept:
 
 ```ts
-const { options, transfer } = curlToHttpOptions(command)
-const { url, body, ...rest } = options
+const { config, settings } = curlToConfig(command)
+const { url, body, ...rest } = config
 ```
 
 | Client | Usage | Example |
@@ -78,8 +78,8 @@ const { url, body, ...rest } = options
 | undici | `request(url, { ...rest, body })` | [undici.mjs](example/http-clients/undici.mjs) |
 | `node:http` | `http.request(url, rest).end(body)` | [node-http.mjs](example/http-clients/node-http.mjs) |
 
-- Redirects, proxy, ignoring certificate errors and timeout in `transfer` have to be mapped to the options of the client, because every client names them differently. Unlike curl, axios and got follow redirects and throw on 4xx / 5xx by default. The examples show how to set this.
-- `httpOptionsToCurl` does the reverse, for example to log requests as curl from an axios interceptor, a got hook or a `node:http` server.
+- Redirects, proxy, ignoring certificate errors and timeout in `settings` have to be mapped to the options of the client, because every client names them differently. Unlike curl, axios and got follow redirects and throw on 4xx / 5xx by default. The examples show how to set this.
+- `configToCurl` does the reverse, for example to log requests as curl from an axios interceptor, a got hook or a `node:http` server.
 - Verified with axios 1.23.0, got 16.3.2, undici 8.14.1 and ky 2.3.0.
 
 ## What is supported

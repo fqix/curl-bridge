@@ -25,18 +25,18 @@ test('Copy as cURL (bash) from Chrome', () => {
             ['Cookie', 'sid=abc; theme=dark']
         ],
         body: { type: 'raw', data: `{"text":"it's !"}` },
-        options: { compressed: true }
+        settings: { compressed: true }
     })
 })
 
-test('transfer options', () => {
-    assert.deepEqual(ir('curl -kLx proxy:8080 -m 1.5 a.com').options, {
+test('settings', () => {
+    assert.deepEqual(ir('curl -kLx proxy:8080 -m 1.5 a.com').settings, {
         insecure: true,
         followRedirects: true,
         proxy: 'proxy:8080',
         timeoutMs: 1500
     })
-    assert.equal(ir('curl -k --no-insecure a.com').options.insecure, false)
+    assert.equal(ir('curl -k --no-insecure a.com').settings.insecure, false)
 })
 
 test('curlVersion selects version dependent behavior', () => {

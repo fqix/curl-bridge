@@ -32,12 +32,12 @@ await requestToCurl(new Request('https://example.com', { method: 'POST', body: "
 
 | 函数 | 作用 |
 |---|---|
-| `curlToRequest(command, options?)` | curl → `{ request, transfer, warnings }` |
+| `curlToRequest(command, options?)` | curl → `{ request, settings, warnings }` |
 | `requestToCurl(request, options?)` | `Request` → curl，异步，不消费原 `Request` |
-| `curlToHttpOptions(command, options?)` | curl → `{ options, transfer, warnings }`，`options` 是普通对象 `{ method, url, headers, body }` |
-| `httpOptionsToCurl(input, options?)` | `{ method, url, headers, body }` → curl，异步 |
+| `curlToConfig(command, options?)` | curl → `{ config, settings, warnings }`，`config` 是普通对象 `{ method, url, headers, body }` |
+| `configToCurl(input, options?)` | `{ method, url, headers, body }` → curl，异步 |
 
-- `transfer`：命令里不属于 HTTP 报文的设置：`followRedirects`、`insecure`、`proxy`、`timeoutMs`、`compressed`。
+- `settings`：命令里不属于 HTTP 报文的设置：`followRedirects`、`insecure`、`proxy`、`timeoutMs`、`compressed`。
 - `warnings`：没有生效或无法准确表达的内容。
 
 ### 解析选项
@@ -58,15 +58,15 @@ macOS 与各 Linux 发行版自带的 curl 版本不同，已知会影响结果�
 
 - `redact`：隐藏 `Authorization`、`Cookie`、`Proxy-Authorization` 的值，以及 URL 和代理地址中的用户名密码。**URL 参数、body 和其他 header 不处理。**
 - `writeFile(data, suggestedName)`：保存不适合写进命令行的内容，返回路径，用于二进制内容和超过 100 KB 的文本。不提供时，遇到二进制内容会抛错，长文本则直接写进命令，可能超过系统的参数长度上限。
-- `transfer`：补充请求本身带不了的设置，如 `{ insecure: true }` 会加上 `-k`。
+- `settings`：补充请求本身带不了的设置，如 `{ insecure: true }` 会加上 `-k`。
 
 ## 配合 HTTP 库使用
 
-基于 `fetch` 的库直接接受 `Request`。其他库用 `curlToHttpOptions`，它返回各库都接受的选项：
+基于 `fetch` 的库直接接受 `Request`。其他库用 `curlToConfig`，它返回各库都接受的配置：
 
 ```ts
-const { options, transfer } = curlToHttpOptions(command)
-const { url, body, ...rest } = options
+const { config, settings } = curlToConfig(command)
+const { url, body, ...rest } = config
 ```
 
 | 库 | 用法 | 例子 |
@@ -78,8 +78,8 @@ const { url, body, ...rest } = options
 | undici | `request(url, { ...rest, body })` | [undici.mjs](example/http-clients/undici.mjs) |
 | `node:http` | `http.request(url, rest).end(body)` | [node-http.mjs](example/http-clients/node-http.mjs) |
 
-- `transfer` 里的重定向、代理、忽略证书和超时要自己对应到各库的选项，因为叫法各不相同。与 curl 不同，axios 和 got 默认跟随重定向，遇到 4xx / 5xx 会抛错，例子里有对应的设置。
-- `httpOptionsToCurl` 是反方向，比如在 axios 拦截器、got hook 或 `node:http` 服务端把请求打印成 curl。
+- `settings` 里的重定向、代理、忽略证书和超时要自己对应到各库的选项，因为叫法各不相同。与 curl 不同，axios 和 got 默认跟随重定向，遇到 4xx / 5xx 会抛错，例子里有对应的设置。
+- `configToCurl` 是反方向，比如在 axios 拦截器、got hook 或 `node:http` 服务端把请求打印成 curl。
 - 已用 axios 1.23.0、got 16.3.2、undici 8.14.1、ky 2.3.0 验证。
 
 ## 支持范围

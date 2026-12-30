@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto'
 import { byteStringToUtf8, concatBytes, textOrBytes, toBytes, utf8ToByteString } from './encoding.ts'
 import type { FormPart, HttpRequestIR } from './types.ts'
 
-/** Plain request options that axios, got, undici and node:http all accept */
-export interface HttpOptions {
+/** Plain request config that axios, got, undici and node:http all accept */
+export interface RequestConfig {
     method: string
     url: string
     /** Repeated headers become an array */
@@ -15,7 +15,7 @@ export interface HttpOptions {
 
 type HeaderValue = string | number | boolean | readonly string[] | null | undefined
 
-export interface HttpOptionsInput {
+export interface RequestConfigInput {
     method?: string | undefined
     /** Absolute URL */
     url: string | URL
@@ -24,8 +24,8 @@ export interface HttpOptionsInput {
     body?: string | Uint8Array | null | undefined
 }
 
-/** Convert to plain options for clients that do not take a Request */
-export function toHttpOptions(ir: HttpRequestIR): HttpOptions {
+/** Convert to a plain config for clients that do not take a Request */
+export function toConfig(ir: HttpRequestIR): RequestConfig {
     const headers: Record<string, string | string[]> = {}
     const names = new Map<string, string>()
     for (const [name, value] of ir.headers) {
@@ -44,20 +44,20 @@ export function toHttpOptions(ir: HttpRequestIR): HttpOptions {
         }
     }
 
-    const options: HttpOptions = { method: ir.method, url: ir.url, headers }
+    const config: RequestConfig = { method: ir.method, url: ir.url, headers }
     if (ir.body?.type === 'raw') {
-        options.body = toBuffer(toBytes(ir.body.data))
+        config.body = toBuffer(toBytes(ir.body.data))
     } else if (ir.body) {
         const { body, contentType } = serializeMultipart(ir.body.parts)
         delete headers[names.get('content-type') ?? '']
         headers['Content-Type'] = contentType
-        options.body = toBuffer(body)
+        config.body = toBuffer(body)
     }
-    return options
+    return config
 }
 
-/** Inverse of toHttpOptions */
-export async function fromHttpOptions(input: HttpOptionsInput): Promise<HttpRequestIR> {
+/** Inverse of toConfig */
+export async function fromConfig(input: RequestConfigInput): Promise<HttpRequestIR> {
     const { method = 'GET', url, headers = {}, body } = input
     // Clients often type the body as any, so FormData and streams can get here
     if (body !== null && body !== undefined && typeof body !== 'string' && !(body instanceof Uint8Array)) {
@@ -67,7 +67,7 @@ export async function fromHttpOptions(input: HttpOptionsInput): Promise<HttpRequ
         method: method.toUpperCase(),
         url: new URL(url).href,
         headers: [],
-        options: {}
+        settings: {}
     }
     const entries = Symbol.iterator in headers ? headers : Object.entries(headers)
     for (const [name, value] of entries as Iterable<readonly [string, HeaderValue]>) {
