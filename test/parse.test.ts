@@ -75,7 +75,70 @@ test('very long quoted form content', () => {
 
 test('the value of an unsupported option is not taken as the URL', () => {
     assert.equal(ir('curl --retry 3 --cacert ca.pem -o out a.com').url, 'http://a.com/')
-    assert.deepEqual(messages('curl --retry 3 -o out -sSv a.com'), ['Option --retry is ignored'])
+    assert.deepEqual(messages('curl --cacert ca.pem -o out -sSv a.com'), ['Option --cacert is ignored'])
+})
+
+test('prompts, sudo and assignments before curl are skipped', () => {
+    for (const command of ['$ curl a.com', '% curl a.com', 'sudo curl a.com', '$ sudo /usr/bin/curl a.com']) {
+        assert.equal(ir(command).url, 'http://a.com/', command)
+        assert.deepEqual(messages(command), [], command)
+    }
+    const { warnings } = parseCurl('TOKEN=secret curl a.com')
+    assert.deepEqual(warnings, [{ message: 'Assignment of TOKEN is ignored', start: 0, end: 12 }])
+    for (const command of ['$ ls', 'sudo', 'A=1', 'sudo -u www curl a.com', '$ $ curl a.com']) {
+        assert.throws(() => parseCurl(command), /Not a curl command/, command)
+    }
+})
+
+test('env replaces variables', () => {
+    const command = `curl "$HOST/v1" -H "x-api-key: \${KEY}" -d '{"cost":"$KEY"}'`
+    const { ir, warnings } = parseCurl(command, { env: { HOST: 'https://a.com', KEY: 'k' } })
+    assert.equal(ir.url, 'https://a.com/v1')
+    assert.deepEqual(ir.headers[0], ['x-api-key', 'k'])
+    assert.deepEqual(ir.body, { type: 'raw', data: '{"cost":"$KEY"}' })
+    assert.deepEqual(warnings, [])
+    assert.match(messages(`curl a.com -H "k: $KEY"`)[0]!, /pass options\.env/)
+})
+
+test('values from env do not appear in errors and warnings', () => {
+    const env = { KEY: 'sk-secret' }
+    const commands = [
+        `curl a.com -H "$KEY"`,
+        `curl a.com -H @- <<< "$KEY"`,
+        `curl "http://[$KEY"`,
+        `curl a.com -F "$KEY"`,
+        `curl a.com -F "a=1;$KEY"`,
+        `curl a.com -F a=1 -H "Content-Type: $KEY"`,
+        `curl a.com "--$KEY"`,
+        `curl a.com "--data=$KEY"`,
+        `curl a.com -d "@$KEY"`,
+        `curl a.com -m "$KEY"`
+    ]
+    for (const command of commands) {
+        for (const curlVersion of ['8.14.1', '8.24.0']) {
+            let texts: string[]
+            try {
+                texts = parseCurl(command, { env, curlVersion }).warnings.map((w) => w.message)
+            } catch (error) {
+                texts = [(error as Error).message]
+            }
+            assert.doesNotMatch(texts.join(), /sk-secret/, command)
+            if (!command.includes('--data=')) assert.equal(texts.length, 1, command)
+        }
+    }
+    assert.match(messages(`curl a.com -H "oops"`)[0]!, /malformed header: -H "oops"$/)
+})
+
+test('a here-document is used for @- without readFile', () => {
+    assert.deepEqual(ir(`curl a.com -d @- <<EOF\n{"a":\n1}\nEOF`).body, { type: 'raw', data: '{"a":1}' })
+    assert.throws(() => parseCurl('curl a.com -d @-'), /pass options\.readFile/)
+    assert.throws(() => parseCurl(`curl a.com -d @f <<< x`), /pass options\.readFile/)
+})
+
+test('options with side effects that are lost give a warning', () => {
+    assert.equal(ir('curl --location-trusted a.com').settings.followRedirects, true)
+    assert.match(messages('curl --location-trusted a.com')[0]!, /treated as --location/)
+    assert.match(messages('curl a.com -G -d q=1 --url-query a=1')[0]!, /ignores --url-query/)
 })
 
 test('files are not read unless readFile is given', () => {
@@ -120,9 +183,9 @@ test('errors and warnings point at the argument', () => {
         () => parseCurl(bad),
         (e) => e instanceof CurlParseError && bad.slice(e.start, e.end) === '--nope'
     )
-    const command = `curl a.com --retry '3' -L`
+    const command = `curl a.com --cacert 'x' -L`
     const [warning] = parseCurl(command).warnings
-    assert.equal(command.slice(warning!.start, warning!.end), `--retry '3'`)
+    assert.equal(command.slice(warning!.start, warning!.end), `--cacert 'x'`)
 })
 
 test('what cannot be represented exactly gives a warning', () => {
@@ -136,12 +199,12 @@ test('what cannot be represented exactly gives a warning', () => {
 })
 
 test('curlToRequest merges the warnings of both steps', () => {
-    const { request, warnings } = curlToRequest(`curl -k --retry 1 -H 'Host: b.com' a.com`)
+    const { request, warnings } = curlToRequest(`curl -k --cacert x -H 'Host: b.com' a.com`)
     assert.equal(request.redirect, 'manual')
     assert.deepEqual(
         warnings.map((w) => w.message),
         [
-            'Option --retry is ignored',
+            'Option --cacert is ignored',
             'Header Host is dropped: fetch always uses the host of the URL',
             'insecure needs a custom dispatcher or agent'
         ]

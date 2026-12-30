@@ -20,6 +20,7 @@ await requestToCurl(new Request('https://example.com', { method: 'POST', body: "
 | 例子 | 内容 |
 |---|---|
 | [curl-to-request.ts](example/curl-to-request.ts) | 把浏览器里复制的命令转成 `Request` 并发送 |
+| [paste-from-docs.ts](example/paste-from-docs.ts) | 从文档复制的命令，带提示符、变量和 here-document |
 | [request-to-curl.ts](example/request-to-curl.ts) | 把 `Request` 打印成 curl，并隐藏凭据 |
 | [files.ts](example/files.ts) | 文件引用和二进制内容 |
 | [curl-version.ts](example/curl-version.ts) | 指定目标 curl 版本 |
@@ -43,6 +44,7 @@ await requestToCurl(new Request('https://example.com', { method: 'POST', body: "
 ### 解析选项
 
 - `readFile(path)`：读取 `-d @file`、`-F name=@file` 引用的文件。**默认不提供，遇到文件引用时抛错**，避免解析外部命令时读到本地文件。
+- `env`：`$NAME` 和 `${NAME}` 的值。没有列出的变量保留原文并给出警告。**解析外部命令时不要传入整个 `process.env`**，否则命令可以把你的任意密钥放进请求。
 - `curlVersion`：按哪个版本的 curl 解释命令，如 `'8.14.1'`，默认按最新版本。
 
 macOS 与各 Linux 发行版自带的 curl 版本不同，已知会影响结果的差异有：
@@ -84,9 +86,9 @@ const { url, body, ...rest } = config
 
 ## 支持范围
 
-- 语法：bash 的引号、转义、`$'...'`、续行、注释和重定向。`$VAR`、`$(...)` 不执行，保留原文并给出警告。不支持 Windows cmd / PowerShell 格式。
-- 选项：`-X -H -d --data-* --json -F --form-string -G -I -u -b -A -e -L -k -x -m -g --compressed --url`。
-- 只影响输出的选项（`-s -o -v` 等）直接忽略；其他认识但不支持的选项给出警告。
+- 语法：bash 的引号、转义、`$'...'`、续行、注释和重定向。here-document（`<<EOF`）和 here-string（`<<<`）作为 `@-` 的内容。`curl` 之前的 `$` 提示符、`sudo` 和变量赋值会跳过。`$(...)` 等其他展开不执行，保留原文并给出警告。不支持 Windows cmd / PowerShell 格式。
+- 选项：`-X -H -d --data-* --json -F --form-string -G -I -u -b -A -e -r -L -k -x -m -g --compressed --url --url-query --oauth2-bearer --location-trusted`。
+- 只影响输出（`-s -o -v` 等）或连接（`--connect-timeout --retry --http2` 等）的选项直接忽略；其他认识但不支持的选项给出警告。
 - 忽略后结果会出错的情况直接抛 `CurlParseError`：`-T`、`-K`、`--next`、多个 URL、未知选项。
 - 解析时的错误和警告都带 `start` / `end`，指向命令中的位置。
 

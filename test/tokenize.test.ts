@@ -109,3 +109,72 @@ test('syntax errors carry a position', () => {
         assert.throws(() => tokenize(input), (e) => e instanceof CurlParseError && e.start === start, input)
     }
 })
+
+test('here-documents match bash', async () => {
+    const random = createRandom(3)
+    const env = { A: 'v 1', EMPTY: '' }
+    const pieces = ['a', ' ', '\n', '\n', '\t', '"', "'", '\\', '\\\n', '\\$', '\\\\', '\\`', '$A', '${A}', '$EMPTY', '$', '#', 'EOF ', ' EOF', 'EOF']
+    // Not among the random pieces, since bash 3.2 garbles it right after an empty variable
+    const inputs = ['cat <<EOF\n中 $A 文\nEOF']
+    while (inputs.length < 300) {
+        const body = Array.from({ length: random(16) }, () => pieces[random(pieces.length)]).join('')
+        const start = ['<<EOF', "<<'EOF'", '<<-EOF', '<<-"EOF"', '<< \\EOF'][random(5)]
+        const input = `cat ${start}\n${body}\nEOF`
+        // Bash joins continued lines before it looks for variables, so $\<newline>A is a variable there
+        if (/\$\\\n/.test(body)) continue
+        // A backslash at the end of an unquoted body joins the delimiter line and leaves the document open
+        try {
+            if (tokenize(input, env).warnings.length === 0) inputs.push(input)
+        } catch (error) {
+            assert.ok(error instanceof CurlParseError) // an unterminated backquote, an error in bash too
+        }
+    }
+    const script = `A='v 1'; EMPTY=\n${inputs.map((input) => `${input}\nprintf '\\1'`).join('\n')}`
+    const outputs = (await bash(script)).split('\x01')
+    inputs.forEach((input, i) => assert.equal(tokenize(input, env).stdin, outputs[i], JSON.stringify(input)))
+})
+
+test('variables match bash when they are set', async () => {
+    const env = { A: 'v', B: 'x=y', EMPTY: '', a_1: 'n', PAD: ' a  b ', TWO: '-s -L' }
+    const assignments = Object.entries(env).map(([name, value]) => `${name}='${value}'`).join(';')
+    for (const input of [`$A`, `"$A/$B"`, `pre\${A}post`, `'$A'`, `\\$A`, `$EMPTY x`, `"$EMPTY" x`, `$a_1-$A`, `"\\$A$A"`, `$TWO x`, `"$TWO" x`, `p$PAD"q"`, `x\${PAD}y`, `$PAD`]) {
+        const { tokens, warnings } = tokenize(input, env)
+        const expected = (await bash(`${assignments}; printf '%s\\0' ${input}`)).split('\0').slice(0, -1)
+        assert.deepEqual(tokens.map((t) => t.value), expected, input)
+        assert.deepEqual(warnings, [], input)
+    }
+})
+
+test('variables that are not set stay as is', () => {
+    for (const input of ['$A', '${A}', '$toString', '${A:-x}', '$1', '$(id)']) {
+        const { tokens, warnings } = tokenize(input, { A: undefined, x: '1' })
+        assert.deepEqual(tokens.map((t) => t.value), [input])
+        assert.equal(warnings.length, 1, input)
+    }
+})
+
+test('positions in a here-document are right after continued lines', () => {
+    const input = 'curl a <<EOF\nx\\\ny $A\n\\\n$(id) `b\nEOF'
+    assert.throws(() => tokenize(input), (e) => e instanceof CurlParseError && input[e.start] === '`')
+    const { stdin, warnings } = tokenize(input.replace(' `b', ''))
+    assert.equal(stdin, 'xy $A\n$(id)\n')
+    assert.deepEqual(warnings.map((w) => input.slice(w.start, w.end)), ['$A', '$(id)'])
+})
+
+test('here-documents next to other shell syntax', () => {
+    const after = tokenize(`curl a <<EOF | jq .\nbody\nEOF`)
+    assert.equal(after.stdin, 'body\n')
+    assert.equal(after.warnings.length, 1)
+    assert.equal(tokenize(`curl a <<EOF | \\\n  jq .\nbody\nEOF`).stdin, 'body\n')
+    assert.equal(tokenize(`curl a <<EOF | echo \\\\\nbody\nEOF`).stdin, 'body\n')
+    assert.equal(tokenize(`curl a <<< $PAD`, { PAD: ' a  b ' }).stdin, ' a  b \n')
+    assert.deepEqual(tokenize(`curl a <<EOF\nbody\nEOF\n`).warnings, [])
+    assert.equal(tokenize(`curl a <<EOF\nbody\nEOF\nls`).warnings.length, 1)
+    assert.equal(tokenize(`curl a <<EOF\r\nbody\r\nEOF\r\n`).stdin, 'body\r\n')
+    assert.equal(tokenize(`curl a <<A <<B\n1\nA\n2\nB`).stdin, '2\n')
+    assert.equal(tokenize(`curl a 3<<A\n1\nA`).stdin, undefined)
+    for (const open of [`curl a <<EOF\nbody`, `curl a <<EOF`]) {
+        assert.match(tokenize(open).warnings[0]!.message, /not terminated by EOF/)
+    }
+    assert.throws(() => tokenize(`curl a <<\n`), /Missing here-document delimiter/)
+})

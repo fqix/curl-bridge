@@ -61,7 +61,7 @@ test('multipart survives a round trip through RequestConfig', async () => {
 })
 
 test('public functions return config, settings and warnings', async () => {
-    const { config, settings, warnings } = curlToConfig(`curl -kL http://a.com --retry 1 -d x`)
+    const { config, settings, warnings } = curlToConfig(`curl -kL http://a.com --cacert x -d x`)
     assert.equal(config.method, 'POST')
     assert.deepEqual(settings, { insecure: true, followRedirects: true })
     assert.equal(warnings.length, 1)

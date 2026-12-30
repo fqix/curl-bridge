@@ -58,7 +58,8 @@ export function decodeEcho(header: string): Received {
 }
 
 export async function sendWithCurl(command: string, cwd?: string): Promise<Received> {
-    const output = await bash(`${command} -sS -i`, cwd)
+    // Right after curl, since the command may end with a here-document
+    const output = await bash(command.replace(/^curl/, 'curl -sS -i'), cwd)
     const header = /^x-echo: (\S+)/im.exec(output)?.[1]
     if (!header) throw new Error(`No echo from: ${command}\n${output}`)
     return decodeEcho(header)

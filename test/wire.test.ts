@@ -131,7 +131,27 @@ const CURL_COMMANDS = [
     `curl URL -F 'f=x;type=text/plain;filename="q";type=text/c'`,
     `curl URL -F 'f=x;filename=z;type=text/a;type=text/b'`,
     `curl URL -F a=1 -H 'Content-Type: multipart/form-data'`,
-    `curl HOST/no-scheme`
+    `curl HOST/no-scheme`,
+    `curl URL -d @- <<'EOF'\n{"a": "$HOME",\n "b": 2}\nEOF`,
+    `curl URL --json @- <<EOF\n{"a": "\\$x \\\\"}\nEOF\n`,
+    `curl URL --data-binary @- <<-EOF -H 'X-After: 1'\n\t\ttabs\n\tEOF`,
+    `curl URL --data-binary @- <<< 'here string'`,
+    `curl URL -F 'f=<-' <<< text`,
+    `curl URL --json @- --json @- <<< once`,
+    `curl URL --oauth2-bearer tok`,
+    `curl URL --oauth2-bearer tok -u me:pw`,
+    `curl URL --oauth2-bearer tok -H 'Authorization: mine'`,
+    `curl URL -r 0-99`,
+    `curl URL -r 5`,
+    `curl URL -r 0-99 -H 'Range: bytes=1-2'`,
+    `curl URL -r 0-99 -X PUT`,
+    `curl URL -r 0-99 -d abc`,
+    `curl URL -r 0-99 -F a=1`,
+    `curl 'URL/p?z=1#f' --url-query a=1 -d body`,
+    `curl URL --url-query 'a=1 2' --url-query '+b=%2f&c' --url-query 'x y'`,
+    `curl URL -G --url-query a=1`,
+    `curl URL -G -d q=1 --url-query a=1`,
+    `curl URL --http1.1 --connect-timeout 5 --retry 1`
 ]
 
 test('curl to Request, to RequestConfig and back to curl all send the same as the original command', async (t) => {

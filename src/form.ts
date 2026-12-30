@@ -29,7 +29,7 @@ export interface FormContext {
 /** Parse the value of -F / --form-string the way formparse does in curl */
 export function parseFormField(input: string, literal: boolean, ctx: FormContext): FormPart {
     const eq = input.indexOf('=')
-    if (eq < 0) throw ctx.fail(`Malformed form field ${input}, expected name=content`)
+    if (eq < 0) throw ctx.fail('Malformed form field, expected name=content')
     const name = input.slice(0, eq)
     const spec = input.slice(eq + 1)
     if (literal) return { name, data: spec }
@@ -54,7 +54,7 @@ export function parseFormField(input: string, literal: boolean, ctx: FormContext
         inType = name === 'type'
         if (name === 'type') part.contentType = value.trim()
         else if (name === 'filename') part.filename = quoted ?? value.trim()
-        else if (text) ctx.warn(`Form field parameter ${text} is ignored`)
+        else if (text) ctx.warn('Unsupported form field parameter is ignored')
     }
     if (source === '@') {
         part.filename ??= content.split('/').pop()!

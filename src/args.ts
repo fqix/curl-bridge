@@ -28,8 +28,13 @@ for (const [name, kind, short, negated] of CURL_OPTIONS) {
     if (short) SHORT.set(short, option)
 }
 
+/** The argument as written in the command, so that messages never contain values from env */
+export function excerpt(command: string, { start, end }: { start: number; end: number }): string {
+    return end - start > 80 ? `${command.slice(start, start + 80)}…` : command.slice(start, end)
+}
+
 /** Parse argv (without curl itself) the way parse_args / getparameter do in curl */
-export function parseArgs(tokens: Token[], inlineValue: boolean): Arg[] {
+export function parseArgs(command: string, tokens: Token[], inlineValue: boolean): Arg[] {
     const args: Arg[] = []
     let flagsEnded = false
 
@@ -50,10 +55,10 @@ export function parseArgs(tokens: Token[], inlineValue: boolean): Arg[] {
         } else if (text.startsWith('--')) {
             const [, prefix, name = '', inline] = /^--(no-|expand-)?([^=]*)(?:=([\s\S]*))?$/.exec(text)!
             if (inline !== undefined && !inlineValue) {
-                throw fail(`${text}: --name=value requires curl 8.16.0 or later`)
+                throw fail(`--name=value requires curl 8.16.0 or later: ${excerpt(command, token)}`)
             }
             const option = LONG.get(name)
-            if (!option) throw fail(`Unknown curl option ${text}`)
+            if (!option) throw fail(`Unknown curl option ${excerpt(command, token)}`)
             if (prefix === 'expand-') throw fail('--expand-* is not supported')
             if (prefix === 'no-' && option.kind !== 'bool') {
                 throw fail(`Option --${name} does not support the --no- prefix`)
